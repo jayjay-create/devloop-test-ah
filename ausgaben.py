@@ -123,11 +123,13 @@ def _add(sums: dict[str, tuple[str, Decimal]], name: str, amount: Decimal) -> No
     sums[name.casefold()] = spelling, subtotal + amount
 
 
+def _month(year: int, month: int) -> str:
+    return f"{month:02}.{year}"
+
+
 def _layout(months: dict, overall: dict) -> str:
     """Call inside the unrounded decimal context: it adds and negates amounts."""
-    groups = [
-        (f"{month:02}.{year}", sums) for (year, month), sums in sorted(months.items())
-    ]
+    groups = [(_month(*when), sums) for when, sums in sorted(months.items())]
     if overall:
         groups.append(("Gesamt", overall))
     blocks = []
