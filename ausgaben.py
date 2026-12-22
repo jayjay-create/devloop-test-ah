@@ -168,22 +168,20 @@ def _arguments(arguments: list[str]) -> tuple[str, int | None, bool]:
     """Path, year and total; the options stand before or after the path."""
     paths: list[str] = []
     years: list[str] = []
-    totals = 0
+    total = False
     rest = iter(arguments)
     for argument in rest:
         if argument == "--jahr":
             years.append(next(rest, ""))
-        elif argument == "--gesamt":
-            totals += 1
+        elif argument == "--gesamt" and not total:
+            total = True
         elif argument.startswith("-"):
             _usage_error()
         else:
             paths.append(argument)
-    if len(paths) != 1 or len(years) > 1 or totals > 1:
+    if len(paths) != 1 or len(years) > 1 or not all(map(_YEAR.fullmatch, years)):
         _usage_error()
-    if not all(map(_YEAR.fullmatch, years)):
-        _usage_error()
-    return paths[0], int(years[0]) if years else None, totals == 1
+    return paths[0], int(years[0]) if years else None, total
 
 
 def main() -> None:

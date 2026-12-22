@@ -501,14 +501,13 @@ class ReportTest(unittest.TestCase):
         )
 
     def test_the_total_block_takes_the_spelling_that_comes_first_in_the_file(self):
-        # The month of the first line is not the month the spelling comes from.
+        # The first line of the category in the file has the later date.
         data = csv_bytes(
-            "01.02.2026;1,00;Kino",
+            "01.02.2026;4,00;Essen",
             "01.01.2026;2,00;essen",
-            "02.02.2026;4,00;Essen",
         )
 
-        self.assertEqual(words(report(data, total=True))[-3], ["essen", "6,00"])
+        self.assertEqual(words(report(data, total=True))[-2], ["Essen", "6,00"])
         # The year of the first spelling is not printed, the file still names it first.
         data = csv_bytes("01.01.2025;1,00;essen", "01.01.2026;2,00;Essen")
 
@@ -545,6 +544,22 @@ class ReportTest(unittest.TestCase):
 
         names = [line[0] for line in words(output)[-4:-1]]
         self.assertEqual(names, ["bahn", "Obst", "Kino"])
+
+    def test_a_name_only_the_total_block_holds_widens_every_block(self):
+        data = csv_bytes("01.01.2025;1,00;STRASSE", "01.01.2026;1,00;Straße")
+
+        self.assertEqual(
+            report(data, year=2026, total=True),
+            (
+                "01.2026\n"
+                "  Straße   1,00\n"
+                "  Summe    1,00\n"
+                "\n"
+                "Gesamt\n"
+                "  STRASSE  1,00\n"
+                "  Summe    1,00\n"
+            ),
+        )
 
     def test_names_and_amounts_line_up_with_the_total_block(self):
         # The widest amounts stand in the total block alone.
@@ -721,6 +736,22 @@ class CommandLineTest(unittest.TestCase):
                     )
                     self.assertEqual(run.stderr, "")
                     self.assertEqual(run.returncode, 0)
+
+    def test_the_total_option_works_without_a_year(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;2,00;Essen"))
+
+            run = run_program(path, "--gesamt")
+
+        self.assertEqual(
+            run.stdout,
+            "01.2026\n  Essen  2,00\n  Summe  2,00\n"
+            "\n"
+            "Gesamt\n  Essen  2,00\n  Summe  2,00\n",
+        )
+        self.assertEqual(run.stderr, "")
+        self.assertEqual(run.returncode, 0)
 
     def test_the_total_option_given_twice_prints_the_usage_and_exits_2(self):
         with tempfile.TemporaryDirectory() as directory:
