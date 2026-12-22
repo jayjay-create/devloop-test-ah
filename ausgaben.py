@@ -158,6 +158,8 @@ def _arguments(arguments: list[str]) -> tuple[str, int | None]:
     for argument in rest:
         if argument == "--jahr":
             years.append(next(rest, ""))
+        elif argument.startswith("-"):
+            _usage_error()
         else:
             paths.append(argument)
     if len(paths) != 1 or len(years) > 1 or not all(map(_YEAR.fullmatch, years)):

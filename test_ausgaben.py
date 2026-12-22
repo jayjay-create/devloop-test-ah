@@ -543,13 +543,10 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
 
     def test_a_call_without_exactly_one_path_prints_the_usage_and_exits_2(self):
-        for arguments in ((), ("a.csv", "b.csv")):
-            with self.subTest(arguments=arguments):
-                run = run_program(*arguments)
+        self.assert_usage((), ("a.csv", "b.csv"))
 
-                self.assertEqual(run.stderr, USAGE)
-                self.assertEqual(run.stdout, "")
-                self.assertEqual(run.returncode, 2)
+    def test_an_unknown_option_prints_the_usage_and_exits_2(self):
+        self.assert_usage(("--jahr=2026",), ("--foo",), ("--help",), ("-h",))
 
     def test_the_year_option_works_before_and_after_the_path(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -589,7 +586,17 @@ class CommandLineTest(unittest.TestCase):
             path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
 
             # int() reads all but the first two; the digits of the last are not 0-9.
-            values = ("", "abcd", "26", "02026", " 2026", "+2026", "2_026", "٢٠٢٦")
+            values = (
+                "",
+                "abcd",
+                "26",
+                "02026",
+                " 2026",
+                "2026 ",
+                "+2026",
+                "2_026",
+                "٢٠٢٦",
+            )
             self.assert_usage(*((path, "--jahr", value) for value in values))
 
     def test_the_year_option_given_twice_prints_the_usage_and_exits_2(self):
