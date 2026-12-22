@@ -446,6 +446,45 @@ class ReportTest(unittest.TestCase):
             report(csv_bytes("01.01.2026;1,00;Essen")),
         )
 
+    def test_with_a_year_only_the_months_of_that_year_are_printed(self):
+        output = report(
+            csv_bytes(
+                "31.12.2025;1.000,00;Haushaltswaren",
+                "01.01.2026;1,00;Essen",
+                "31.12.2026;2,00;Essen",
+                "01.01.2027;3,00;Essen",
+            ),
+            year=2026,
+        )
+
+        self.assertEqual(
+            output,
+            (
+                "01.2026\n  Essen  1,00\n  Summe  1,00\n"
+                "\n"
+                "12.2026\n  Essen  2,00\n  Summe  2,00\n"
+            ),
+        )
+
+    def test_a_year_without_entries_gives_an_empty_output(self):
+        data = csv_bytes("31.12.2025;1,00;Essen", "01.01.2027;2,00;Essen")
+
+        self.assertEqual(report(data, year=2026), "")
+
+    def test_a_broken_line_of_another_year_is_still_rejected(self):
+        for line, message in (
+            ("01.01.2025;zwölf;Essen", "Zeile 3: Betrag ungültig"),
+            ("01.01.2025;1,00;", "Zeile 3: Kategorie fehlt"),
+            ('01.01.2025;1,00;"Es\nsen"', "Zeile 3: Kategorie mit Zeilenumbruch"),
+        ):
+            with self.subTest(line=line):
+                data = csv_bytes("01.01.2026;1,00;Essen", line)
+
+                with self.assertRaises(InputError) as raised:
+                    report(data, year=2026)
+
+                self.assertEqual(str(raised.exception), message)
+
 
 def run_program(*arguments):
     return subprocess.run(

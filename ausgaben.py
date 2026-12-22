@@ -76,7 +76,7 @@ def _check_columns(header: list[str], line: int) -> None:
             raise InputError(f"Zeile {line}: Spalte {name} doppelt")
 
 
-def report(data: bytes) -> str:
+def report(data: bytes, year: int | None = None) -> str:
     text = _decode(data)
     lines = ((number, fields) for number, fields in _records(text) if any(fields))
     line, names = next(lines, (1, []))
@@ -104,6 +104,9 @@ def report(data: bytes) -> str:
                 raise InputError(f"Zeile {number}: Kategorie fehlt")
             if len(name.splitlines()) > 1:
                 raise InputError(f"Zeile {number}: Kategorie mit Zeilenumbruch")
+            # Only after all checks: a broken line of another year is still rejected.
+            if year is not None and date.year != year:
+                continue
             sums = months.setdefault((date.year, date.month), {})
             first_spelling, total = sums.get(name.casefold(), (name, Decimal(0)))
             sums[name.casefold()] = first_spelling, total + amount
