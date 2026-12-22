@@ -496,6 +496,9 @@ def run_program(*arguments):
     )
 
 
+USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ]\n"
+
+
 class CommandLineTest(unittest.TestCase):
     def test_a_valid_file_prints_the_report_and_exits_0(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -544,9 +547,60 @@ class CommandLineTest(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 run = run_program(*arguments)
 
-                self.assertEqual(run.stderr, "Aufruf: python3 ausgaben.py DATEI\n")
+                self.assertEqual(run.stderr, USAGE)
                 self.assertEqual(run.stdout, "")
                 self.assertEqual(run.returncode, 2)
+
+    def test_the_year_option_works_before_and_after_the_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+            for arguments in (("--jahr", "2026", path), (path, "--jahr", "2026")):
+                with self.subTest(arguments=arguments):
+                    run = run_program(*arguments)
+
+                    self.assertEqual(
+                        run.stdout, "01.2026\n  Essen  2,00\n  Summe  2,00\n"
+                    )
+                    self.assertEqual(run.stderr, "")
+                    self.assertEqual(run.returncode, 0)
+
+    def assert_usage(self, *calls):
+        for arguments in calls:
+            with self.subTest(arguments=arguments):
+                run = run_program(*arguments)
+
+                self.assertEqual(run.stderr, USAGE)
+                self.assertEqual(run.stdout, "")
+                self.assertEqual(run.returncode, 2)
+
+    def test_the_year_option_without_a_value_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage((path, "--jahr"))
+
+    def test_a_year_of_anything_but_four_digits_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            # int() reads all but the first two; the digits of the last are not 0-9.
+            values = ("", "abcd", "26", "02026", " 2026", "+2026", "2_026", "٢٠٢٦")
+            self.assert_usage(*((path, "--jahr", value) for value in values))
+
+    def test_the_year_option_given_twice_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage(
+                ("--jahr", "2026", path, "--jahr", "2026"),
+                (path, "--jahr", "2025", "--jahr", "2026"),
+            )
 
 
 if __name__ == "__main__":
