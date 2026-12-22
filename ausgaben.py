@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from decimal import MAX_PREC, Decimal, localcontext
 from itertools import zip_longest
+from typing import NoReturn
 
 
 class InputError(Exception):
@@ -76,7 +77,7 @@ def _check_columns(header: list[str], line: int) -> None:
             raise InputError(f"Zeile {line}: Spalte {name} doppelt")
 
 
-def report(data: bytes) -> str:
+def report(data: bytes, year: int | None = None) -> str:
     text = _decode(data)
     lines = ((number, fields) for number, fields in _records(text) if any(fields))
     line, names = next(lines, (1, []))
@@ -104,6 +105,9 @@ def report(data: bytes) -> str:
                 raise InputError(f"Zeile {number}: Kategorie fehlt")
             if len(name.splitlines()) > 1:
                 raise InputError(f"Zeile {number}: Kategorie mit Zeilenumbruch")
+            # Only after all checks: a broken line of another year is still rejected.
+            if year is not None and date.year != year:
+                continue
             sums = months.setdefault((date.year, date.month), {})
             first_spelling, total = sums.get(name.casefold(), (name, Decimal(0)))
             sums[name.casefold()] = first_spelling, total + amount
@@ -136,15 +140,39 @@ def _layout(months: dict) -> str:
     )
 
 
+_USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ]"
+# Not \d or int(): both take digits of other scripts, int() also signs and blanks.
+_YEAR = re.compile(r"[0-9]{4}")
+
+
+def _usage_error() -> NoReturn:
+    print(_USAGE, file=sys.stderr)
+    sys.exit(2)
+
+
+def _arguments(arguments: list[str]) -> tuple[str, int | None]:
+    """The path and the year; the options stand before or after the path."""
+    paths: list[str] = []
+    years: list[str] = []
+    rest = iter(arguments)
+    for argument in rest:
+        if argument == "--jahr":
+            years.append(next(rest, ""))
+        elif argument.startswith("-"):
+            _usage_error()
+        else:
+            paths.append(argument)
+    if len(paths) != 1 or len(years) > 1 or not all(map(_YEAR.fullmatch, years)):
+        _usage_error()
+    return paths[0], int(years[0]) if years else None
+
+
 def main() -> None:
-    if len(sys.argv) != 2:
-        print("Aufruf: python3 ausgaben.py DATEI", file=sys.stderr)
-        sys.exit(2)
-    path = sys.argv[1]
+    path, year = _arguments(sys.argv[1:])
     try:
         with open(path, "rb") as file:
             data = file.read()
-        output = report(data)
+        output = report(data, year)
     except OSError:
         sys.exit(f"Datei kann nicht gelesen werden: {path}")
     except InputError as error:

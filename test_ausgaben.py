@@ -446,6 +446,45 @@ class ReportTest(unittest.TestCase):
             report(csv_bytes("01.01.2026;1,00;Essen")),
         )
 
+    def test_with_a_year_only_the_months_of_that_year_are_printed(self):
+        output = report(
+            csv_bytes(
+                "31.12.2025;1.000,00;Haushaltswaren",
+                "01.01.2026;1,00;Essen",
+                "31.12.2026;2,00;Essen",
+                "01.01.2027;3,00;Essen",
+            ),
+            year=2026,
+        )
+
+        self.assertEqual(
+            output,
+            (
+                "01.2026\n  Essen  1,00\n  Summe  1,00\n"
+                "\n"
+                "12.2026\n  Essen  2,00\n  Summe  2,00\n"
+            ),
+        )
+
+    def test_a_year_without_entries_gives_an_empty_output(self):
+        data = csv_bytes("31.12.2025;1,00;Essen", "01.01.2027;2,00;Essen")
+
+        self.assertEqual(report(data, year=2026), "")
+
+    def test_a_broken_line_of_another_year_is_still_rejected(self):
+        for line, message in (
+            ("01.01.2025;zwölf;Essen", "Zeile 3: Betrag ungültig"),
+            ("01.01.2025;1,00;", "Zeile 3: Kategorie fehlt"),
+            ('01.01.2025;1,00;"Es\nsen"', "Zeile 3: Kategorie mit Zeilenumbruch"),
+        ):
+            with self.subTest(line=line):
+                data = csv_bytes("01.01.2026;1,00;Essen", line)
+
+                with self.assertRaises(InputError) as raised:
+                    report(data, year=2026)
+
+                self.assertEqual(str(raised.exception), message)
+
 
 def run_program(*arguments):
     return subprocess.run(
@@ -455,6 +494,9 @@ def run_program(*arguments):
         encoding="utf-8",
         timeout=60,
     )
+
+
+USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ]\n"
 
 
 class CommandLineTest(unittest.TestCase):
@@ -501,13 +543,71 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(run.returncode, 1)
 
     def test_a_call_without_exactly_one_path_prints_the_usage_and_exits_2(self):
-        for arguments in ((), ("a.csv", "b.csv")):
+        self.assert_usage((), ("a.csv", "b.csv"))
+
+    def test_an_unknown_option_prints_the_usage_and_exits_2(self):
+        self.assert_usage(("--jahr=2026",), ("--foo",), ("--help",), ("-h",))
+
+    def test_the_year_option_works_before_and_after_the_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+            for arguments in (("--jahr", "2026", path), (path, "--jahr", "2026")):
+                with self.subTest(arguments=arguments):
+                    run = run_program(*arguments)
+
+                    self.assertEqual(
+                        run.stdout, "01.2026\n  Essen  2,00\n  Summe  2,00\n"
+                    )
+                    self.assertEqual(run.stderr, "")
+                    self.assertEqual(run.returncode, 0)
+
+    def assert_usage(self, *calls):
+        for arguments in calls:
             with self.subTest(arguments=arguments):
                 run = run_program(*arguments)
 
-                self.assertEqual(run.stderr, "Aufruf: python3 ausgaben.py DATEI\n")
+                self.assertEqual(run.stderr, USAGE)
                 self.assertEqual(run.stdout, "")
                 self.assertEqual(run.returncode, 2)
+
+    def test_the_year_option_without_a_value_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage((path, "--jahr"))
+
+    def test_a_year_of_anything_but_four_digits_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            # int() reads all but the first two; the digits of the last are not 0-9.
+            values = (
+                "",
+                "abcd",
+                "26",
+                "02026",
+                " 2026",
+                "2026 ",
+                "+2026",
+                "2_026",
+                "٢٠٢٦",
+            )
+            self.assert_usage(*((path, "--jahr", value) for value in values))
+
+    def test_the_year_option_given_twice_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage(
+                ("--jahr", "2026", path, "--jahr", "2026"),
+                (path, "--jahr", "2025", "--jahr", "2026"),
+            )
 
 
 if __name__ == "__main__":
