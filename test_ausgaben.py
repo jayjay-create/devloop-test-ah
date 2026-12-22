@@ -485,6 +485,96 @@ class ReportTest(unittest.TestCase):
 
                 self.assertEqual(str(raised.exception), message)
 
+    def test_with_total_a_block_of_sums_over_all_months_comes_last(self):
+        output = report(
+            csv_bytes(
+                "01.12.2025;10,00;Essen",
+                "01.01.2026;0,20;Miete",
+                "02.01.2026;5,00;Essen",
+            ),
+            total=True,
+        )
+
+        self.assertEqual(
+            words(output)[-5:],
+            [[], ["Gesamt"], ["Essen", "15,00"], ["Miete", "0,20"], ["Summe", "15,20"]],
+        )
+
+    def test_the_total_block_takes_the_spelling_that_comes_first_in_the_file(self):
+        # The month of the first line is not the month the spelling comes from.
+        data = csv_bytes(
+            "01.02.2026;1,00;Kino",
+            "01.01.2026;2,00;essen",
+            "02.02.2026;4,00;Essen",
+        )
+
+        self.assertEqual(words(report(data, total=True))[-3], ["essen", "6,00"])
+        # The year of the first spelling is not printed, the file still names it first.
+        data = csv_bytes("01.01.2025;1,00;essen", "01.01.2026;2,00;Essen")
+
+        self.assertEqual(
+            words(report(data, year=2026, total=True))[-2], ["essen", "2,00"]
+        )
+
+    def test_with_total_and_a_year_the_block_adds_up_that_year_alone(self):
+        data = csv_bytes(
+            "31.12.2025;100,00;Essen",
+            "01.01.2026;1,00;Essen",
+            "01.02.2026;2,00;Essen",
+            "01.01.2027;200,00;Miete",
+        )
+
+        output = report(data, year=2026, total=True)
+
+        self.assertEqual(
+            words(output)[-4:],
+            [[], ["Gesamt"], ["Essen", "3,00"], ["Summe", "3,00"]],
+        )
+
+    def test_the_total_block_runs_by_sum_and_equal_sums_by_name(self):
+        # No month holds the categories in the order of their sums over both.
+        output = report(
+            csv_bytes(
+                "01.01.2026;4,00;Kino",
+                "01.01.2026;3,00;Obst",
+                "01.02.2026;3,00;Obst",
+                "01.02.2026;6,00;bahn",
+            ),
+            total=True,
+        )
+
+        names = [line[0] for line in words(output)[-4:-1]]
+        self.assertEqual(names, ["bahn", "Obst", "Kino"])
+
+    def test_names_and_amounts_line_up_with_the_total_block(self):
+        # The widest amounts stand in the total block alone.
+        output = report(
+            csv_bytes("01.01.2026;600,00;Miete", "01.02.2026;600,00;Miete"),
+            total=True,
+        )
+
+        self.assertEqual(
+            output,
+            (
+                "01.2026\n"
+                "  Miete    600,00\n"
+                "  Summe    600,00\n"
+                "\n"
+                "02.2026\n"
+                "  Miete    600,00\n"
+                "  Summe    600,00\n"
+                "\n"
+                "Gesamt\n"
+                "  Miete  1.200,00\n"
+                "  Summe  1.200,00\n"
+            ),
+        )
+
+    def test_with_total_no_entries_give_an_empty_output(self):
+        self.assertEqual(report(csv_bytes(), total=True), "")
+        data = csv_bytes("31.12.2025;1,00;Essen")
+        self.assertEqual(report(data, year=2026, total=True), "")
+
 
 def run_program(*arguments):
     return subprocess.run(
@@ -496,7 +586,7 @@ def run_program(*arguments):
     )
 
 
-USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ]\n"
+USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt]\n"
 
 
 class CommandLineTest(unittest.TestCase):
@@ -608,6 +698,36 @@ class CommandLineTest(unittest.TestCase):
                 ("--jahr", "2026", path, "--jahr", "2026"),
                 (path, "--jahr", "2025", "--jahr", "2026"),
             )
+
+    def test_the_total_option_works_beside_the_year_option_in_either_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+            for arguments in (
+                ("--gesamt", "--jahr", "2026", path),
+                ("--jahr", "2026", "--gesamt", path),
+                (path, "--jahr", "2026", "--gesamt"),
+            ):
+                with self.subTest(arguments=arguments):
+                    run = run_program(*arguments)
+
+                    self.assertEqual(
+                        run.stdout,
+                        "01.2026\n  Essen  2,00\n  Summe  2,00\n"
+                        "\n"
+                        "Gesamt\n  Essen  2,00\n  Summe  2,00\n",
+                    )
+                    self.assertEqual(run.stderr, "")
+                    self.assertEqual(run.returncode, 0)
+
+    def test_the_total_option_given_twice_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage(("--gesamt", path, "--gesamt"))
 
 
 if __name__ == "__main__":

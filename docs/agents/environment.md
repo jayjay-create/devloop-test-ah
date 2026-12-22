@@ -5,6 +5,7 @@ The program needs Python 3 and nothing else. No services have to be started.
 
 - Run: `python3 ausgaben.py beispiel.csv`
 - One year alone: `python3 ausgaben.py beispiel.csv --jahr 2026`
+- With the sums over all printed months: `python3 ausgaben.py beispiel.csv --gesamt`
 - Unit tests: `python3 -m unittest`
 - Once after cloning, for the checks: `make setup` installs `ruff` and `mypy`
   into `.venv/`.

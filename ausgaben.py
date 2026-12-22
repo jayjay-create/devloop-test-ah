@@ -77,7 +77,7 @@ def _check_columns(header: list[str], line: int) -> None:
             raise InputError(f"Zeile {line}: Spalte {name} doppelt")
 
 
-def report(data: bytes, year: int | None = None) -> str:
+def report(data: bytes, year: int | None = None, total: bool = False) -> str:
     text = _decode(data)
     lines = ((number, fields) for number, fields in _records(text) if any(fields))
     line, names = next(lines, (1, []))
@@ -88,6 +88,8 @@ def report(data: bytes, year: int | None = None) -> str:
     # Amounts are bounded, their sums are not: add them without rounding.
     with localcontext(prec=MAX_PREC):
         months: dict[tuple[int, int], dict[str, tuple[str, Decimal]]] = {}
+        spellings: dict[str, str] = {}
+        overall: dict[str, tuple[str, Decimal]] = {}
         for number, fields in lines:
             if any(field.strip() for field in fields[width:]):
                 raise InputError(f"Zeile {number}: zu viele Felder")
@@ -105,19 +107,31 @@ def report(data: bytes, year: int | None = None) -> str:
                 raise InputError(f"Zeile {number}: Kategorie fehlt")
             if len(name.splitlines()) > 1:
                 raise InputError(f"Zeile {number}: Kategorie mit Zeilenumbruch")
+            # The total block names a category as the file does first, in any year.
+            spelling = spellings.setdefault(name.casefold(), name)
             # Only after all checks: a broken line of another year is still rejected.
             if year is not None and date.year != year:
                 continue
-            sums = months.setdefault((date.year, date.month), {})
-            first_spelling, total = sums.get(name.casefold(), (name, Decimal(0)))
-            sums[name.casefold()] = first_spelling, total + amount
-        return _layout(months)
+            _add(months.setdefault((date.year, date.month), {}), name, amount)
+            _add(overall, spelling, amount)
+        return _layout(months, overall if total else {})
 
 
-def _layout(months: dict) -> str:
+def _add(sums: dict[str, tuple[str, Decimal]], name: str, amount: Decimal) -> None:
+    """Categories match without regard to case; the first spelling added stays."""
+    spelling, subtotal = sums.get(name.casefold(), (name, Decimal(0)))
+    sums[name.casefold()] = spelling, subtotal + amount
+
+
+def _layout(months: dict, overall: dict) -> str:
     """Call inside the unrounded decimal context: it adds and negates amounts."""
+    groups = [
+        (f"{month:02}.{year}", sums) for (year, month), sums in sorted(months.items())
+    ]
+    if overall:
+        groups.append(("Gesamt", overall))
     blocks = []
-    for (year, month), sums in sorted(months.items()):
+    for heading, sums in groups:
         rows = [
             (name, _format(total))
             for name, total in sorted(sums.values(), key=_largest_first)
@@ -125,7 +139,7 @@ def _layout(months: dict) -> str:
         rows.append(
             ("Summe", _format(sum((total for _, total in sums.values()), Decimal(0))))
         )
-        blocks.append((f"{month:02}.{year}", rows))
+        blocks.append((heading, rows))
     all_rows = [row for _, rows in blocks for row in rows]
     name_width = max((len(name) for name, _ in all_rows), default=0)
     amount_width = max((len(amount) for _, amount in all_rows), default=0)
@@ -140,7 +154,7 @@ def _layout(months: dict) -> str:
     )
 
 
-_USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ]"
+_USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt]"
 # Not \d or int(): both take digits of other scripts, int() also signs and blanks.
 _YEAR = re.compile(r"[0-9]{4}")
 
@@ -150,29 +164,34 @@ def _usage_error() -> NoReturn:
     sys.exit(2)
 
 
-def _arguments(arguments: list[str]) -> tuple[str, int | None]:
-    """The path and the year; the options stand before or after the path."""
+def _arguments(arguments: list[str]) -> tuple[str, int | None, bool]:
+    """Path, year and total; the options stand before or after the path."""
     paths: list[str] = []
     years: list[str] = []
+    totals = 0
     rest = iter(arguments)
     for argument in rest:
         if argument == "--jahr":
             years.append(next(rest, ""))
+        elif argument == "--gesamt":
+            totals += 1
         elif argument.startswith("-"):
             _usage_error()
         else:
             paths.append(argument)
-    if len(paths) != 1 or len(years) > 1 or not all(map(_YEAR.fullmatch, years)):
+    if len(paths) != 1 or len(years) > 1 or totals > 1:
         _usage_error()
-    return paths[0], int(years[0]) if years else None
+    if not all(map(_YEAR.fullmatch, years)):
+        _usage_error()
+    return paths[0], int(years[0]) if years else None, totals == 1
 
 
 def main() -> None:
-    path, year = _arguments(sys.argv[1:])
+    path, year, total = _arguments(sys.argv[1:])
     try:
         with open(path, "rb") as file:
             data = file.read()
-        output = report(data, year)
+        output = report(data, year, total)
     except OSError:
         sys.exit(f"Datei kann nicht gelesen werden: {path}")
     except InputError as error:
