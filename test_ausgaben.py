@@ -731,7 +731,9 @@ def run_program(*arguments):
     )
 
 
-USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt | --csv]\n"
+USAGE = (
+    "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--neueste] [--gesamt | --csv]\n"
+)
 
 
 class CommandLineTest(unittest.TestCase):
@@ -920,6 +922,48 @@ class CommandLineTest(unittest.TestCase):
             path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
 
             self.assert_usage(("--csv", path, "--csv"))
+
+    def test_the_newest_option_works_before_and_after_the_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+            for arguments in (("--neueste", path), (path, "--neueste")):
+                with self.subTest(arguments=arguments):
+                    run = run_program(*arguments)
+
+                    self.assertEqual(
+                        run.stdout,
+                        "01.2026\n  Essen  2,00\n  Summe  2,00\n"
+                        "\n"
+                        "12.2025\n  Essen  1,00\n  Summe  1,00\n",
+                    )
+                    self.assertEqual(run.stderr, "")
+                    self.assertEqual(run.returncode, 0)
+
+    def test_the_newest_option_works_beside_the_csv_option(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+
+            run = run_program("--csv", path, "--neueste")
+
+        self.assertEqual(
+            run.stdout,
+            "Monat;Kategorie;Betrag\n01.2026;Essen;2,00\n12.2025;Essen;1,00\n",
+        )
+        self.assertEqual(run.stderr, "")
+        self.assertEqual(run.returncode, 0)
+
+    def test_the_newest_option_given_twice_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage(("--neueste", path, "--neueste"))
 
 
 if __name__ == "__main__":

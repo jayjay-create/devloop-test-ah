@@ -8,6 +8,8 @@ The program needs Python 3 and nothing else. No services have to be started.
 - With the sums over all printed months: `python3 ausgaben.py beispiel.csv --gesamt`
 - The numbers as CSV (not together with `--gesamt`):
   `python3 ausgaben.py beispiel.csv --csv`
+- The months from newest to oldest, also with `--csv`:
+  `python3 ausgaben.py beispiel.csv --neueste`
 - Unit tests: `python3 -m unittest`
 - Once after cloning, for the checks: `make setup` installs `ruff` and `mypy`
   into `.venv/`.

@@ -180,7 +180,9 @@ def _layout(months: list, overall: dict) -> str:
     )
 
 
-_USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt | --csv]"
+_USAGE = (
+    "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--neueste] [--gesamt | --csv]"
+)
 # Not \d or int(): both take digits of other scripts, int() also signs and blanks.
 _YEAR = re.compile(r"[0-9]{4}")
 
@@ -190,12 +192,13 @@ def _usage_error() -> NoReturn:
     sys.exit(2)
 
 
-def _arguments(arguments: list[str]) -> tuple[str, int | None, bool, bool]:
-    """Path, year, total and CSV; the options stand before or after the path."""
+def _arguments(arguments: list[str]) -> tuple[str, int | None, bool, bool, bool]:
+    """Path, year, total, CSV and newest first; options before or after the path."""
     paths: list[str] = []
     years: list[str] = []
     total = False
     as_csv = False
+    newest_first = False
     rest = iter(arguments)
     for argument in rest:
         if argument == "--jahr":
@@ -204,6 +207,8 @@ def _arguments(arguments: list[str]) -> tuple[str, int | None, bool, bool]:
             total = True
         elif argument == "--csv" and not as_csv:
             as_csv = True
+        elif argument == "--neueste" and not newest_first:
+            newest_first = True
         elif argument.startswith("-"):
             _usage_error()
         else:
@@ -215,15 +220,16 @@ def _arguments(arguments: list[str]) -> tuple[str, int | None, bool, bool]:
         or (total and as_csv)
     ):
         _usage_error()
-    return paths[0], int(years[0]) if years else None, total, as_csv
+    year = int(years[0]) if years else None
+    return paths[0], year, total, as_csv, newest_first
 
 
 def main() -> None:
-    path, year, total, as_csv = _arguments(sys.argv[1:])
+    path, year, total, as_csv, newest_first = _arguments(sys.argv[1:])
     try:
         with open(path, "rb") as file:
             data = file.read()
-        output = report(data, year, total, as_csv)
+        output = report(data, year, total, as_csv, newest_first)
     except OSError:
         sys.exit(f"Datei kann nicht gelesen werden: {path}")
     except InputError as error:
