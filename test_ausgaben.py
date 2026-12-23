@@ -669,6 +669,57 @@ class ReportTest(unittest.TestCase):
         data = csv_bytes("31.12.2025;1,00;Essen")
         self.assertEqual(report(data, year=2026, as_csv=True), header)
 
+    def test_newest_first_turns_the_months_around_but_not_their_categories(self):
+        # As text "12.2025" sorts behind both months of 2026.
+        output = report(
+            csv_bytes(
+                "05.01.2026;1,00;Obst",
+                "06.01.2026;9,00;Miete",
+                "31.12.2025;2,00;Essen",
+                "01.02.2026;3,00;Kino",
+                "02.02.2026;8,00;Bahn",
+            ),
+            newest_first=True,
+        )
+
+        self.assertEqual(
+            [line[0] for line in words(output) if line],
+            ["02.2026", "Bahn", "Kino", "Summe"]
+            + ["01.2026", "Miete", "Obst", "Summe"]
+            + ["12.2025", "Essen", "Summe"],
+        )
+
+    def test_newest_first_with_total_keeps_the_total_block_last(self):
+        output = report(
+            csv_bytes("01.12.2025;1,00;Essen", "01.01.2026;2,00;Essen"),
+            total=True,
+            newest_first=True,
+        )
+
+        headings = [line for line in output.splitlines() if line[:1] != " " and line]
+        self.assertEqual(headings, ["01.2026", "12.2025", "Gesamt"])
+
+    def test_as_csv_newest_first_runs_the_lines_in_the_same_order_of_months(self):
+        output = report(
+            csv_bytes(
+                "05.01.2026;1,00;Obst",
+                "06.01.2026;9,00;Miete",
+                "31.12.2025;2,00;Essen",
+                "01.02.2026;3,00;Kino",
+            ),
+            as_csv=True,
+            newest_first=True,
+        )
+
+        self.assertEqual(
+            output,
+            "Monat;Kategorie;Betrag\n"
+            "02.2026;Kino;3,00\n"
+            "01.2026;Miete;9,00\n"
+            "01.2026;Obst;1,00\n"
+            "12.2025;Essen;2,00\n",
+        )
+
 
 def run_program(*arguments):
     return subprocess.run(

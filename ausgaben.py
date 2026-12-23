@@ -78,7 +78,11 @@ def _check_columns(header: list[str], line: int) -> None:
 
 
 def report(
-    data: bytes, year: int | None = None, total: bool = False, as_csv: bool = False
+    data: bytes,
+    year: int | None = None,
+    total: bool = False,
+    as_csv: bool = False,
+    newest_first: bool = False,
 ) -> str:
     text = _decode(data)
     lines = ((number, fields) for number, fields in _records(text) if any(fields))
@@ -116,7 +120,7 @@ def report(
                 continue
             _add(months.setdefault((date.year, date.month), {}), name, amount)
             _add(overall, spelling, amount)
-        ordered = sorted(months.items())
+        ordered = sorted(months.items(), reverse=newest_first)
         if as_csv:
             return _csv(ordered)
         return _layout(ordered, overall if total else {})
