@@ -229,7 +229,9 @@ def main() -> None:
     try:
         with open(path, "rb") as file:
             data = file.read()
-        output = report(data, year, total, as_csv, newest_first)
+        output = report(
+            data, year, total=total, as_csv=as_csv, newest_first=newest_first
+        )
     except OSError:
         sys.exit(f"Datei kann nicht gelesen werden: {path}")
     except InputError as error:

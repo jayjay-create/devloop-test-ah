@@ -673,19 +673,19 @@ class ReportTest(unittest.TestCase):
         # As text "12.2025" sorts behind both months of 2026.
         output = report(
             csv_bytes(
-                "05.01.2026;1,00;Obst",
-                "06.01.2026;9,00;Miete",
+                "05.01.2026;9,00;Obst",
+                "06.01.2026;1,00;Miete",
                 "31.12.2025;2,00;Essen",
-                "01.02.2026;3,00;Kino",
-                "02.02.2026;8,00;Bahn",
+                "01.02.2026;8,00;Kino",
+                "02.02.2026;3,00;Bahn",
             ),
             newest_first=True,
         )
 
         self.assertEqual(
             [line[0] for line in words(output) if line],
-            ["02.2026", "Bahn", "Kino", "Summe"]
-            + ["01.2026", "Miete", "Obst", "Summe"]
+            ["02.2026", "Kino", "Bahn", "Summe"]
+            + ["01.2026", "Obst", "Miete", "Summe"]
             + ["12.2025", "Essen", "Summe"],
         )
 
@@ -955,6 +955,25 @@ class CommandLineTest(unittest.TestCase):
             run.stdout,
             "Monat;Kategorie;Betrag\n01.2026;Essen;2,00\n12.2025;Essen;1,00\n",
         )
+        self.assertEqual(run.stderr, "")
+        self.assertEqual(run.returncode, 0)
+
+    def test_the_newest_option_works_beside_the_year_and_total_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes(
+                    "31.12.2025;4,00;Essen",
+                    "01.01.2026;1,00;Essen",
+                    "01.02.2026;2,00;Essen",
+                )
+            )
+
+            run = run_program(path, "--neueste", "--jahr", "2026", "--gesamt")
+
+        lines = run.stdout.splitlines()
+        headings = [line for line in lines if line and line[0] != " "]
+        self.assertEqual(headings, ["02.2026", "01.2026", "Gesamt"])
         self.assertEqual(run.stderr, "")
         self.assertEqual(run.returncode, 0)
 
