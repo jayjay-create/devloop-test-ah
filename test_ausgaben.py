@@ -598,8 +598,10 @@ class ReportTest(unittest.TestCase):
                 "01.02.2026;5,00;Kino",
                 "02.01.2026;3,00;Obst",
                 "03.01.2026;1.200,00;Miete",
-                "04.01.2026;-2,00;Bahn",
+                "04.01.2026;-6,00;Bahn",
                 "05.01.2026;1,00;obst",
+                "06.01.2026;4,00;Auto",
+                "07.12.2025;7,00;Kino",
             ),
             as_csv=True,
         )
@@ -607,10 +609,30 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(
             output,
             "Monat;Kategorie;Betrag\n"
+            "12.2025;Kino;7,00\n"
             "01.2026;Miete;1.200,00\n"
+            "01.2026;Auto;4,00\n"
             "01.2026;Obst;4,00\n"
-            "01.2026;Bahn;-2,00\n"
+            "01.2026;Bahn;-6,00\n"
             "02.2026;Kino;5,00\n",
+        )
+
+    def test_as_csv_orders_sums_that_differ_in_the_last_of_many_digits(self):
+        # Rounded to the default 28 digits they tie, and the name would decide.
+        big = "99999999999999999999999999,99"
+        output = report(
+            csv_bytes(
+                f"01.01.2026;{big};a",
+                f"01.01.2026;{big};a",
+                f"01.01.2026;{big};b",
+                f"01.01.2026;{big};b",
+                "01.01.2026;0,01;b",
+            ),
+            as_csv=True,
+        )
+
+        self.assertEqual(
+            [line.split(";")[1] for line in output.splitlines()[1:]], ["b", "a"]
         )
 
     def test_as_csv_quotes_a_category_so_that_a_reader_gives_it_back(self):
@@ -820,8 +842,11 @@ class CommandLineTest(unittest.TestCase):
     def test_the_csv_option_writes_the_csv_lines(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, "ausgaben.csv")
-            path.write_bytes(csv_bytes("01.01.2026;2,00;Essen"))
-            for arguments in ((path, "--csv"), ("--csv", path)):
+            path.write_bytes(csv_bytes("01.01.2026;2,00;Essen", "01.01.2025;3,00;Kino"))
+            for arguments in (
+                (path, "--csv", "--jahr", "2026"),
+                ("--jahr", "2026", "--csv", path),
+            ):
                 with self.subTest(arguments=arguments):
                     run = run_program(*arguments)
 
