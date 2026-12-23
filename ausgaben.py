@@ -131,16 +131,21 @@ def _month(year: int, month: int) -> str:
     return f"{month:02}.{year}"
 
 
+def _rows(sums: dict[str, tuple[str, Decimal]]) -> list[tuple[str, str]]:
+    """Name and formatted amount of each category, in the order of the output."""
+    return [
+        (name, _format(amount))
+        for name, amount in sorted(sums.values(), key=_largest_first)
+    ]
+
+
 def _csv(months: dict) -> str:
     """Call inside the unrounded decimal context: ordering negates amounts."""
     output = io.StringIO()
     writer = csv.writer(output, delimiter=";", lineterminator="\n")
     writer.writerow(("Monat", "Kategorie", "Betrag"))
     for (year, month), sums in sorted(months.items()):
-        writer.writerows(
-            (_month(year, month), name, _format(amount))
-            for name, amount in sorted(sums.values(), key=_largest_first)
-        )
+        writer.writerows((_month(year, month), *row) for row in _rows(sums))
     return output.getvalue()
 
 
@@ -151,10 +156,7 @@ def _layout(months: dict, overall: dict) -> str:
         groups.append(("Gesamt", overall))
     blocks = []
     for heading, sums in groups:
-        rows = [
-            (name, _format(total))
-            for name, total in sorted(sums.values(), key=_largest_first)
-        ]
+        rows = _rows(sums)
         rows.append(
             ("Summe", _format(sum((total for _, total in sums.values()), Decimal(0))))
         )
@@ -201,9 +203,12 @@ def _arguments(arguments: list[str]) -> tuple[str, int | None, bool, bool]:
             _usage_error()
         else:
             paths.append(argument)
-    if len(paths) != 1 or len(years) > 1 or not all(map(_YEAR.fullmatch, years)):
-        _usage_error()
-    if total and as_csv:
+    if (
+        len(paths) != 1
+        or len(years) > 1
+        or not all(map(_YEAR.fullmatch, years))
+        or (total and as_csv)
+    ):
         _usage_error()
     return paths[0], int(years[0]) if years else None, total, as_csv
 
