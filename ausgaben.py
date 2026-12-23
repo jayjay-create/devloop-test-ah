@@ -77,7 +77,9 @@ def _check_columns(header: list[str], line: int) -> None:
             raise InputError(f"Zeile {line}: Spalte {name} doppelt")
 
 
-def report(data: bytes, year: int | None = None, total: bool = False) -> str:
+def report(
+    data: bytes, year: int | None = None, total: bool = False, as_csv: bool = False
+) -> str:
     text = _decode(data)
     lines = ((number, fields) for number, fields in _records(text) if any(fields))
     line, names = next(lines, (1, []))
@@ -114,6 +116,8 @@ def report(data: bytes, year: int | None = None, total: bool = False) -> str:
                 continue
             _add(months.setdefault((date.year, date.month), {}), name, amount)
             _add(overall, spelling, amount)
+        if as_csv:
+            return _csv(months)
         return _layout(months, overall if total else {})
 
 
@@ -123,19 +127,36 @@ def _add(sums: dict[str, tuple[str, Decimal]], name: str, amount: Decimal) -> No
     sums[name.casefold()] = spelling, subtotal + amount
 
 
+def _month(year: int, month: int) -> str:
+    return f"{month:02}.{year}"
+
+
+def _rows(sums: dict[str, tuple[str, Decimal]]) -> list[tuple[str, str]]:
+    """Name and formatted amount of each category, in the order of the output."""
+    return [
+        (name, _format(amount))
+        for name, amount in sorted(sums.values(), key=_largest_first)
+    ]
+
+
+def _csv(months: dict) -> str:
+    """Call inside the unrounded decimal context: ordering negates amounts."""
+    output = io.StringIO()
+    writer = csv.writer(output, delimiter=";", lineterminator="\n")
+    writer.writerow(("Monat", "Kategorie", "Betrag"))
+    for (year, month), sums in sorted(months.items()):
+        writer.writerows((_month(year, month), *row) for row in _rows(sums))
+    return output.getvalue()
+
+
 def _layout(months: dict, overall: dict) -> str:
     """Call inside the unrounded decimal context: it adds and negates amounts."""
-    groups = [
-        (f"{month:02}.{year}", sums) for (year, month), sums in sorted(months.items())
-    ]
+    groups = [(_month(*when), sums) for when, sums in sorted(months.items())]
     if overall:
         groups.append(("Gesamt", overall))
     blocks = []
     for heading, sums in groups:
-        rows = [
-            (name, _format(total))
-            for name, total in sorted(sums.values(), key=_largest_first)
-        ]
+        rows = _rows(sums)
         rows.append(
             ("Summe", _format(sum((total for _, total in sums.values()), Decimal(0))))
         )
@@ -154,7 +175,7 @@ def _layout(months: dict, overall: dict) -> str:
     )
 
 
-_USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt]"
+_USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt | --csv]"
 # Not \d or int(): both take digits of other scripts, int() also signs and blanks.
 _YEAR = re.compile(r"[0-9]{4}")
 
@@ -164,32 +185,40 @@ def _usage_error() -> NoReturn:
     sys.exit(2)
 
 
-def _arguments(arguments: list[str]) -> tuple[str, int | None, bool]:
-    """Path, year and total; the options stand before or after the path."""
+def _arguments(arguments: list[str]) -> tuple[str, int | None, bool, bool]:
+    """Path, year, total and CSV; the options stand before or after the path."""
     paths: list[str] = []
     years: list[str] = []
     total = False
+    as_csv = False
     rest = iter(arguments)
     for argument in rest:
         if argument == "--jahr":
             years.append(next(rest, ""))
         elif argument == "--gesamt" and not total:
             total = True
+        elif argument == "--csv" and not as_csv:
+            as_csv = True
         elif argument.startswith("-"):
             _usage_error()
         else:
             paths.append(argument)
-    if len(paths) != 1 or len(years) > 1 or not all(map(_YEAR.fullmatch, years)):
+    if (
+        len(paths) != 1
+        or len(years) > 1
+        or not all(map(_YEAR.fullmatch, years))
+        or (total and as_csv)
+    ):
         _usage_error()
-    return paths[0], int(years[0]) if years else None, total
+    return paths[0], int(years[0]) if years else None, total, as_csv
 
 
 def main() -> None:
-    path, year, total = _arguments(sys.argv[1:])
+    path, year, total, as_csv = _arguments(sys.argv[1:])
     try:
         with open(path, "rb") as file:
             data = file.read()
-        output = report(data, year, total)
+        output = report(data, year, total, as_csv)
     except OSError:
         sys.exit(f"Datei kann nicht gelesen werden: {path}")
     except InputError as error:
