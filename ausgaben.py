@@ -116,9 +116,10 @@ def report(
                 continue
             _add(months.setdefault((date.year, date.month), {}), name, amount)
             _add(overall, spelling, amount)
+        ordered = sorted(months.items())
         if as_csv:
-            return _csv(months)
-        return _layout(months, overall if total else {})
+            return _csv(ordered)
+        return _layout(ordered, overall if total else {})
 
 
 def _add(sums: dict[str, tuple[str, Decimal]], name: str, amount: Decimal) -> None:
@@ -139,19 +140,19 @@ def _rows(sums: dict[str, tuple[str, Decimal]]) -> list[tuple[str, str]]:
     ]
 
 
-def _csv(months: dict) -> str:
+def _csv(months: list) -> str:
     """Call inside the unrounded decimal context: ordering negates amounts."""
     output = io.StringIO()
     writer = csv.writer(output, delimiter=";", lineterminator="\n")
     writer.writerow(("Monat", "Kategorie", "Betrag"))
-    for (year, month), sums in sorted(months.items()):
+    for (year, month), sums in months:
         writer.writerows((_month(year, month), *row) for row in _rows(sums))
     return output.getvalue()
 
 
-def _layout(months: dict, overall: dict) -> str:
+def _layout(months: list, overall: dict) -> str:
     """Call inside the unrounded decimal context: it adds and negates amounts."""
-    groups = [(_month(*when), sums) for when, sums in sorted(months.items())]
+    groups = [(_month(*when), sums) for when, sums in months]
     if overall:
         groups.append(("Gesamt", overall))
     blocks = []
