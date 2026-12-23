@@ -669,6 +669,57 @@ class ReportTest(unittest.TestCase):
         data = csv_bytes("31.12.2025;1,00;Essen")
         self.assertEqual(report(data, year=2026, as_csv=True), header)
 
+    def test_newest_first_turns_the_months_around_but_not_their_categories(self):
+        # As text "12.2025" sorts behind both months of 2026.
+        output = report(
+            csv_bytes(
+                "05.01.2026;9,00;Obst",
+                "06.01.2026;1,00;Miete",
+                "31.12.2025;2,00;Essen",
+                "01.02.2026;8,00;Kino",
+                "02.02.2026;3,00;Bahn",
+            ),
+            newest_first=True,
+        )
+
+        self.assertEqual(
+            [line[0] for line in words(output) if line],
+            ["02.2026", "Kino", "Bahn", "Summe"]
+            + ["01.2026", "Obst", "Miete", "Summe"]
+            + ["12.2025", "Essen", "Summe"],
+        )
+
+    def test_newest_first_with_total_keeps_the_total_block_last(self):
+        output = report(
+            csv_bytes("01.12.2025;1,00;Essen", "01.01.2026;2,00;Essen"),
+            total=True,
+            newest_first=True,
+        )
+
+        headings = [line for line in output.splitlines() if line[:1] != " " and line]
+        self.assertEqual(headings, ["01.2026", "12.2025", "Gesamt"])
+
+    def test_as_csv_newest_first_runs_the_lines_in_the_same_order_of_months(self):
+        output = report(
+            csv_bytes(
+                "05.01.2026;1,00;Obst",
+                "06.01.2026;9,00;Miete",
+                "31.12.2025;2,00;Essen",
+                "01.02.2026;3,00;Kino",
+            ),
+            as_csv=True,
+            newest_first=True,
+        )
+
+        self.assertEqual(
+            output,
+            "Monat;Kategorie;Betrag\n"
+            "02.2026;Kino;3,00\n"
+            "01.2026;Miete;9,00\n"
+            "01.2026;Obst;1,00\n"
+            "12.2025;Essen;2,00\n",
+        )
+
 
 def run_program(*arguments):
     return subprocess.run(
@@ -680,7 +731,9 @@ def run_program(*arguments):
     )
 
 
-USAGE = "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--gesamt | --csv]\n"
+USAGE = (
+    "Aufruf: python3 ausgaben.py DATEI [--jahr JJJJ] [--neueste] [--gesamt | --csv]\n"
+)
 
 
 class CommandLineTest(unittest.TestCase):
@@ -869,6 +922,67 @@ class CommandLineTest(unittest.TestCase):
             path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
 
             self.assert_usage(("--csv", path, "--csv"))
+
+    def test_the_newest_option_works_before_and_after_the_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+            for arguments in (("--neueste", path), (path, "--neueste")):
+                with self.subTest(arguments=arguments):
+                    run = run_program(*arguments)
+
+                    self.assertEqual(
+                        run.stdout,
+                        "01.2026\n  Essen  2,00\n  Summe  2,00\n"
+                        "\n"
+                        "12.2025\n  Essen  1,00\n  Summe  1,00\n",
+                    )
+                    self.assertEqual(run.stderr, "")
+                    self.assertEqual(run.returncode, 0)
+
+    def test_the_newest_option_works_beside_the_csv_option(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes("31.12.2025;1,00;Essen", "01.01.2026;2,00;Essen")
+            )
+
+            run = run_program("--csv", path, "--neueste")
+
+        self.assertEqual(
+            run.stdout,
+            "Monat;Kategorie;Betrag\n01.2026;Essen;2,00\n12.2025;Essen;1,00\n",
+        )
+        self.assertEqual(run.stderr, "")
+        self.assertEqual(run.returncode, 0)
+
+    def test_the_newest_option_works_beside_the_year_and_total_options(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(
+                csv_bytes(
+                    "31.12.2025;4,00;Essen",
+                    "01.01.2026;1,00;Essen",
+                    "01.02.2026;2,00;Essen",
+                )
+            )
+
+            run = run_program(path, "--neueste", "--jahr", "2026", "--gesamt")
+
+        lines = run.stdout.splitlines()
+        headings = [line for line in lines if line and line[0] != " "]
+        self.assertEqual(headings, ["02.2026", "01.2026", "Gesamt"])
+        self.assertEqual(run.stderr, "")
+        self.assertEqual(run.returncode, 0)
+
+    def test_the_newest_option_given_twice_prints_the_usage_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "ausgaben.csv")
+            path.write_bytes(csv_bytes("01.01.2026;1,00;Essen"))
+
+            self.assert_usage(("--neueste", path, "--neueste"))
 
 
 if __name__ == "__main__":
